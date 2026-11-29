@@ -18,6 +18,13 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
@@ -71,6 +78,29 @@ abstract class ImportTestSupport {
 
     protected long storedCount() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM products", Long.class);
+    }
+
+    protected record StoredProduct(long id, String sku, String name, BigDecimal price, LocalDateTime createdAt) {
+    }
+
+    protected List<StoredProduct> catalogSnapshot() {
+        return jdbc.query("SELECT id, sku, name, price, created_at FROM products ORDER BY id",
+                (row, number) -> new StoredProduct(row.getLong("id"), row.getString("sku"),
+                        row.getString("name"), row.getBigDecimal("price"),
+                        row.getTimestamp("created_at").toLocalDateTime()));
+    }
+
+    protected void assertRejectedWithoutChanges(MvcResult result, int expectedStatus,
+            List<StoredProduct> before) throws IOException {
+        JsonNode error = body(result);
+        List<StoredProduct> after = catalogSnapshot();
+        assertAll(
+                () -> assertEquals(expectedStatus, result.getResponse().getStatus()),
+                () -> assertEquals(expectedStatus, error.path("status").asInt(-1)),
+                () -> assertTrue(error.hasNonNull("timestamp")),
+                () -> assertFalse(error.path("error").asText().isBlank()),
+                () -> assertFalse(error.path("message").asText().isBlank()),
+                () -> assertEquals(before, after, "Rejected imports must preserve every stored product field"));
     }
 
     protected Product storeExisting(String sku) {

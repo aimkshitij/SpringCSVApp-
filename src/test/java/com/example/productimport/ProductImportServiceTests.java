@@ -4,10 +4,13 @@ import com.example.productimport.entity.Product;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -54,42 +57,39 @@ class ProductImportServiceTests extends ImportTestSupport {
     }
 
     @Test
-    void repeatedSkuStopsProcessingAfterFirstOccurrence() throws Exception {
+    void repeatedSkuRejectsEveryRowInFile() throws Exception {
+        List<StoredProduct> before = catalogSnapshot();
         MvcResult result = uploadSample("duplicate-skus.csv");
+        assertRejectedWithoutChanges(result, 400, before);
         assertAll(
-                () -> assertEquals(200, result.getResponse().getStatus()),
-                () -> assertEquals("COMPLETED", body(result).get("status").asText()),
-                () -> assertEquals(1, body(result).get("importedRows").asInt()),
-                () -> assertEquals(1, storedCount()),
-                () -> assertEquals("Keyboard", repository.findBySku("P301").orElseThrow().getName()),
+                () -> assertFalse(repository.existsBySku("P301")),
                 () -> assertFalse(repository.existsBySku("P302")));
     }
 
     @Test
-    void existingSkuIsSkippedAndOtherRowsAreImported() throws Exception {
+    void existingSkuRejectsFileAndPreservesOriginalValues() throws Exception {
         Product existing = storeExisting("P101");
+        List<StoredProduct> before = catalogSnapshot();
         MvcResult result = uploadSample("existing-sku.csv");
+        assertRejectedWithoutChanges(result, 400, before);
         Product preserved = repository.findById(existing.getId()).orElseThrow();
         assertAll(
-                () -> assertEquals(200, result.getResponse().getStatus()),
-                () -> assertEquals(2, body(result).get("importedRows").asInt()),
-                () -> assertEquals(1, body(result).get("skippedRows").asInt()),
-                () -> assertEquals(3, storedCount()),
+                () -> assertFalse(repository.existsBySku("P401")),
+                () -> assertFalse(repository.existsBySku("P402")),
                 () -> assertEquals("Original Product", preserved.getName()),
+                () -> assertEquals(existing.getCreatedAt(), preserved.getCreatedAt()),
                 () -> assertEquals(0, new BigDecimal("75.00").compareTo(preserved.getPrice())));
     }
 
     @Test
-    void storageFailureLeavesEarlierInsertStored() throws Exception {
+    void storageFailureRollsBackEarlierInsertAndPreservesCatalog() throws Exception {
         storeExisting("P000");
+        List<StoredProduct> before = catalogSnapshot();
         rejectReservedSkuInDatabase();
         MvcResult result = upload(storageFailureCsv());
+        assertRejectedWithoutChanges(result, 500, before);
         assertAll(
-                () -> assertEquals(200, result.getResponse().getStatus()),
-                () -> assertEquals("COMPLETED", body(result).get("status").asText()),
-                () -> assertEquals(1, body(result).get("importedRows").asInt()),
-                () -> assertEquals(2, storedCount()),
-                () -> assertTrue(repository.existsBySku("P601")),
+                () -> assertFalse(repository.existsBySku("P601")),
                 () -> assertFalse(repository.existsBySku("DBFAIL")),
                 () -> assertFalse(repository.existsBySku("P602")),
                 () -> assertTrue(repository.existsBySku("P000")));
@@ -111,12 +111,44 @@ class ProductImportServiceTests extends ImportTestSupport {
 
     @ParameterizedTest
     @MethodSource("invalidProducts")
-    void invalidFirstProductProducesNoInsert(String row) throws Exception {
+    void invalidFirstProductReturnsBadRequestWithoutWrites(String row) throws Exception {
+        List<StoredProduct> before = catalogSnapshot();
         MvcResult result = upload("sku,name,price\n" + row + "\n");
+        assertRejectedWithoutChanges(result, 400, before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void invalidPriceAtAnyPositionPreservesEntireCatalog(int invalidIndex) throws Exception {
+        storeExisting("P000");
+        List<StoredProduct> before = catalogSnapshot();
+        List<String> rows = new ArrayList<>(List.of(
+                "P910,First Product,10", "P911,Second Product,20", "P912,Third Product,30"));
+        rows.set(invalidIndex, "P91" + invalidIndex + ",Invalid Product,-1");
+        MvcResult result = upload("sku,name,price\n" + String.join("\n", rows) + "\n");
+        assertRejectedWithoutChanges(result, 400, before);
+    }
+
+    @Test
+    void correctedFileCanBeImportedAfterPreviousRejection() throws Exception {
+        storeExisting("P000");
+        List<StoredProduct> before = catalogSnapshot();
+        assertRejectedWithoutChanges(uploadSample("mixed-valid-invalid.csv"), 400, before);
+
+        MvcResult result = upload("""
+                sku,name,price
+                P201,Keyboard,1200
+                P202,Mouse,500
+                P203,Monitor,200
+                P204,Webcam,900
+                """);
+
         assertAll(
                 () -> assertEquals(200, result.getResponse().getStatus()),
-                () -> assertEquals(0, body(result).get("importedRows").asInt()),
-                () -> assertEquals(0, storedCount()));
+                () -> assertEquals("COMPLETED", body(result).get("status").asText()),
+                () -> assertEquals(4, body(result).get("importedRows").asInt()),
+                () -> assertEquals(5, storedCount()),
+                () -> assertTrue(catalogSnapshot().containsAll(before)));
     }
 
     @ParameterizedTest

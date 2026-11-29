@@ -118,7 +118,7 @@ Files in `sample-data/`:
 
 ## Import policy
 
-An accepted file must contain valid product data and unique SKUs. An SKU already stored in the catalog must be rejected rather than overwritten or silently skipped. A rejected import must leave the catalog unchanged, including any products that existed before the request. A persistence failure must not leave part of the import stored. The acceptance suite checks these requirements against H2.
+An accepted file must contain valid product data and unique SKUs. An SKU already stored in the catalog must be rejected rather than overwritten or silently skipped. A rejected import must leave the catalog unchanged, including any products that existed before the request. A persistence failure must not leave part of the import stored. The acceptance suite checks these requirements against H2. The complete import executes in one transaction. Validation failures propagate as `400` responses; unexpected persistence failures return `500`. Duplicate rows are rejected, so `skippedRows` remains zero. Database-generated identifiers can have gaps after rollback; atomicity applies to stored products, not sequence continuity.
 
 ## Database inspection
 
@@ -149,7 +149,7 @@ mvn test
 mvn clean verify
 ```
 
-These run the current-behavior tests through HTTP controllers and real H2 persistence. Tests use a separate `producttest` database and clean it between cases. The suite covers imports, validation, CSV parsing, existing SKUs, repeated SKUs, retrieval, and database failures.
+These run regression tests through HTTP controllers and real H2 persistence. Tests use a separate `producttest` database and clean it between cases. The suite covers valid imports, CSV parsing, invalid products at different row positions, both duplicate scenarios, retrieval, real database failures, and a successful retry after rejection. Rejected requests are checked against a complete JDBC snapshot of product IDs, SKUs, names, prices, and creation timestamps.
 
 Run the additional import-policy checks with:
 
@@ -157,7 +157,7 @@ Run the additional import-policy checks with:
 mvn -Pacceptance verify
 ```
 
-The `acceptance` profile uses Maven Failsafe to execute `ProductImportAcceptanceIT` in addition to the regular suite. Its assertions cover rejection status codes, preservation of existing products, and absence of partial writes. These are policy requirements; review any failures alongside the stored database state.
+The `acceptance` profile uses Maven Failsafe to execute `ProductImportAcceptanceIT` in addition to the regular suite. Its assertions cover rejection status codes, preservation of existing products, and absence of partial writes. The suites document the required import policy and existing behavior. This revision has failing policy checks; a completed correction must pass both suites. Investigate failures against both the response and stored database state, and update historical expectations that conflict with the policy.
 
 Both suites inspect database state after the request finishes. Test methods do not wrap imports in a test-managed transaction. Storage-failure tests temporarily add an H2 check constraint to reject one otherwise-valid SKU; that constraint is removed after each test.
 
@@ -170,6 +170,8 @@ Reports are written to `target/surefire-reports/` and `target/failsafe-reports/`
 3. Set Postman's working directory to this project directory so relative paths under `sample-data/` resolve. Alternatively, select each file manually in the request's **Body → form-data → file** field.
 4. Keep the collection variable `baseUrl` at `http://localhost:8081`, or change it to match your server.
 5. Run the requests in order and inspect both the import response and the following product retrieval response.
+
+The collection expects `400` for invalid and duplicate-containing imports, and compares the full catalog with the snapshot captured after the valid import.
 
 Let Postman set the multipart `Content-Type` and boundary automatically. For the web client, use the Desktop Agent to access localhost. Restart the application before repeating the full collection to reset the data.
 

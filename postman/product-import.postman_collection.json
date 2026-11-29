@@ -10,6 +10,12 @@
       "key": "baseUrl",
       "value": "http://localhost:8081",
       "type": "string"
+    },
+    {
+      "key": "catalogSnapshot",
+      "value": "",
+      "type": "string",
+      "description": "Catalog captured after the valid import for preservation assertions"
     }
   ],
   "item": [
@@ -137,6 +143,11 @@
               "});",
               "pm.test(\"Products are returned as an array\", function () {",
               "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+              "});",
+              "pm.test(\"Four valid products are stored\", function () {",
+              "    const products = pm.response.json();",
+              "    pm.expect(products).to.have.lengthOf(4);",
+              "    pm.collectionVariables.set(\"catalogSnapshot\", JSON.stringify(products));",
               "});"
             ]
           }
@@ -225,8 +236,13 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"Status is 200\", function () {",
-              "    pm.response.to.have.status(200);",
+              "pm.test(\"Status is 400\", function () {",
+              "    pm.response.to.have.status(400);",
+              "});",
+              "pm.test(\"Import is rejected with a JSON error\", function () {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body).to.have.all.keys(\"timestamp\", \"status\", \"error\", \"message\");",
+              "    pm.expect(body.status).to.eql(400);",
               "});"
             ]
           }
@@ -267,6 +283,10 @@
               "});",
               "pm.test(\"Products are returned as an array\", function () {",
               "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+              "});",
+              "pm.test(\"Catalog is unchanged after rejection\", function () {",
+              "    const before = JSON.parse(pm.collectionVariables.get(\"catalogSnapshot\"));",
+              "    pm.expect(pm.response.json()).to.deep.equal(before);",
               "});"
             ]
           }
@@ -313,8 +333,13 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"Status is 200\", function () {",
-              "    pm.response.to.have.status(200);",
+              "pm.test(\"Status is 400\", function () {",
+              "    pm.response.to.have.status(400);",
+              "});",
+              "pm.test(\"Import is rejected with a JSON error\", function () {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body).to.have.all.keys(\"timestamp\", \"status\", \"error\", \"message\");",
+              "    pm.expect(body.status).to.eql(400);",
               "});"
             ]
           }
@@ -355,6 +380,10 @@
               "});",
               "pm.test(\"Products are returned as an array\", function () {",
               "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+              "});",
+              "pm.test(\"Catalog is unchanged after rejection\", function () {",
+              "    const before = JSON.parse(pm.collectionVariables.get(\"catalogSnapshot\"));",
+              "    pm.expect(pm.response.json()).to.deep.equal(before);",
               "});"
             ]
           }
@@ -401,8 +430,13 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"Status is 200\", function () {",
-              "    pm.response.to.have.status(200);",
+              "pm.test(\"Status is 400\", function () {",
+              "    pm.response.to.have.status(400);",
+              "});",
+              "pm.test(\"Import is rejected with a JSON error\", function () {",
+              "    const body = pm.response.json();",
+              "    pm.expect(body).to.have.all.keys(\"timestamp\", \"status\", \"error\", \"message\");",
+              "    pm.expect(body.status).to.eql(400);",
               "});"
             ]
           }
@@ -443,6 +477,10 @@
               "});",
               "pm.test(\"Products are returned as an array\", function () {",
               "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+              "});",
+              "pm.test(\"Catalog is unchanged after rejection\", function () {",
+              "    const before = JSON.parse(pm.collectionVariables.get(\"catalogSnapshot\"));",
+              "    pm.expect(pm.response.json()).to.deep.equal(before);",
               "});"
             ]
           }
